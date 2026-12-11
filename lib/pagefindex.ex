@@ -48,7 +48,7 @@ defmodule Pagefindex do
     - `:pnpm`: Forces PNPM usage with `pnpx pagefind`
     - `:npm`: Forces NPM usage with `npx pagefind`
     - `:global`: Forces the use of `pagefind` from `$PATH`
-    - `:local`: Downloads and uses a local pagefind binary
+    - `:local`: Downloads and uses a local `pagefind` binary
 
     - `{:command, args}`: Uses a custom command list to run Pagefind. For example, if you
       have a [mise](https://mise.jdx.dev) task defined to run Pagefind, you might use
@@ -56,9 +56,35 @@ defmodule Pagefindex do
       processing details.
 
 
-  - `:version` (default `:latest`): Version requirement for pagefind. Accepts `:latest` or
-    exact versions like `"1.4.0"`. Used with `:bun`, `:pnpm`, `:npm`, `:global`, and
+  - `:version` (default `:latest`): Version requirement for Pagefind. Accepts `:latest` or
+    exact versions like `"1.6.0"`. Used with `:bun`, `:pnpm`, `:npm`, `:global`, and
     `:local` modes.
+
+    What `:latest` means depends on the `run_with` mode:
+
+    - `:bun`, `:pnpm`, `:npm`: the package manager resolves `pagefind` without a version,
+      subject to its own cache.
+    - `:global`: any installed version is accepted.
+    - `:local`: resolved from `pagefind-latest` in the install directory while it is
+      younger than `config :pagefindex, :latest_ttl` seconds (default `86400`), otherwise
+      from the GitHub releases API, which rewrites the file. If the lookup fails
+      (offline or rate limited), the expired file is used, then the version Pagefindex
+      was released against. Set `GITHUB_TOKEN` to raise the API rate limit (useful on
+      shared CI runners). Release downloads are not subject to API rate limits.
+
+  - `:version_check` (default `nil`): Whether to run `--version` on the resolved Pagefind
+    and compare it to a pinned `:version`. A different major version or an older version
+    is an error; a newer version is a warning. Never checked when `:version` is
+    `:latest`.
+
+    - `nil`: checks `:global` and the soft-deprecated `:path` binary; does not check
+      `{:command, args}`.
+    - `true`: also checks `{:command, args}` by running `args ++ ["--version"]`. Use
+      this only when the wrapper forwards `--version` to Pagefind.
+    - `false`: never checks.
+
+    `:bun`, `:pnpm`, `:npm`, and managed `:local` installations are not checked because
+    they run exactly the requested version.
 
   - `:args` (default `[]`): Additional arguments passed to Pagefind.
 
@@ -69,6 +95,18 @@ defmodule Pagefindex do
     config :pagefindex, :config,
       args: ["--verbose", "--force-language", "en"]
     ```
+
+  ## Local Installation
+
+  `run_with: :local` downloads Pagefind into `pagefind-<version>-<target>/` under
+  `config :pagefindex, :install_dir` (default: the parent of `Mix.Project.build_path/0`,
+  usually `_build/`).
+
+  `config :pagefindex, :path` is deprecated. It refers to a directory holding an
+  unversioned `pagefind` binary that is downloaded only when missing and never updated.
+  Pagefindex 2.0 will remove it. Prefer using `:install_dir`, or `run_with: :global`
+  / `{:command, [...]}` for a system-installed binary. `:install_dir` takes precedence
+  when both are set.
   """
 
   import Pagefindex.System
@@ -87,12 +125,12 @@ defmodule Pagefindex do
   defdelegate config(input \\ []), to: Pagefindex.Config, as: :new
 
   @doc """
-  Gets the version of the resolved pagefind binary. Returns `{:ok, version}` or
+  Gets the version of the resolved Pagefind binary. Returns `{:ok, version}` or
   `{:error, reason}`.
   """
   def pagefind_version(config) do
     case resolve_run_with(config, validate: false) do
-      {:ok, {binary, _}} -> do_pagefind_version(binary)
+      {:ok, {command, args}} -> do_pagefind_version(command, args)
       {:error, reason} -> {:error, reason}
     end
   end
@@ -103,7 +141,9 @@ defmodule Pagefindex do
   """
   def pagefind(config) do
     with {:ok, {command, base_args}} <- resolve_run_with(config) do
-      args = filter_site_args(base_args) ++ ["--site", config.site] ++ filter_site_args(config.args)
+      args =
+        filter_site_args(base_args) ++ ["--site", config.site] ++ filter_site_args(config.args)
+
       run_command(command, args)
     end
   end
@@ -118,6 +158,10 @@ defmodule Pagefindex do
   end
 
   @doc false
+  def format_error_message(reason) when is_binary(reason) do
+    "[Pagefindex] #{reason}"
+  end
+
   def format_error_message({command, args, output, exit_code}) do
     """
     [Pagefindex] Failed with exit code #{exit_code}
@@ -143,15 +187,34 @@ defmodule Pagefindex do
     "#{first}, and #{last}"
   end
 
-  defp validate_global_version(binary, version) do
-    with {:ok, found} <- do_pagefind_version(binary) do
+  defp maybe_check_version(resolved, config, mode, opts) do
+    if Keyword.get(opts, :validate, true) and version_check?(config, mode) do
+      check_version(resolved, config.version)
+    else
+      {:ok, resolved}
+    end
+  end
+
+  # `:bun`, `:pnpm`, `:npm`, and managed `:local` run exactly the requested version.
+  defp version_check?(config, mode) when mode in [:global, :path, :command] do
+    case {Map.get(config, :version, :latest), Map.get(config, :version_check)} do
+      {:latest, _} -> false
+      {_, nil} -> mode != :command
+      {_, check} -> check
+    end
+  end
+
+  defp version_check?(_config, _mode), do: false
+
+  defp check_version({command, args} = resolved, version) do
+    with {:ok, found} <- do_pagefind_version(command, args) do
       case version_compatibility(found, version) do
         :ok ->
-          {:ok, {binary, []}}
+          {:ok, resolved}
 
         {:warn, message} ->
           Logger.warning(message)
-          {:ok, {binary, []}}
+          {:ok, resolved}
 
         {:error, message} ->
           {:error, message}
@@ -223,15 +286,8 @@ defmodule Pagefindex do
 
   defp resolve_global_run_with(config, opts) do
     case find_global_pagefind() do
-      {:ok, binary} ->
-        if Keyword.get(opts, :validate, true) do
-          validate_global_version(binary, config.version)
-        else
-          {:ok, {binary, []}}
-        end
-
-      {:error, reason} ->
-        {:error, reason}
+      {:ok, binary} -> maybe_check_version({binary, []}, config, :global, opts)
+      {:error, reason} -> {:error, reason}
     end
   end
 
@@ -251,14 +307,27 @@ defmodule Pagefindex do
 
   defp resolve_run_with(config, opts \\ []) do
     case config.run_with do
-      value when value in [nil, :auto] -> resolve_auto_run_with(config, opts)
-      :bun -> {:ok, {"bunx", pagefind_with_version("pagefind", config.version)}}
-      :pnpm -> {:ok, {"pnpx", pagefind_with_version("pagefind", config.version)}}
-      :npm -> {:ok, {"npx", pagefind_with_version("pagefind", config.version)}}
-      :global -> resolve_global_run_with(config, opts)
+      value when value in [nil, :auto] ->
+        resolve_auto_run_with(config, opts)
+
+      :bun ->
+        {:ok, {"bunx", pagefind_with_version("pagefind", config.version)}}
+
+      :pnpm ->
+        {:ok, {"pnpx", pagefind_with_version("pagefind", config.version)}}
+
+      :npm ->
+        {:ok, {"npx", pagefind_with_version("pagefind", config.version)}}
+
+      :global ->
+        resolve_global_run_with(config, opts)
+
       # coveralls-ignore-next-line
-      :local -> resolve_local_run_with(config, opts)
-      {:command, [command | args]} -> {:ok, {command, args}}
+      :local ->
+        resolve_local_run_with(config, opts)
+
+      {:command, [command | args]} ->
+        maybe_check_version({command, args}, config, :command, opts)
     end
   end
 
@@ -275,27 +344,27 @@ defmodule Pagefindex do
     {:error, "failed to get version: #{output}"}
   end
 
-  defp do_pagefind_version_with_args(command, args) do
+  defp do_pagefind_version(command, args) do
     command
-    |> cmd(args, stderr_to_stdout: true)
+    |> cmd(Enum.concat(args, ["--version"]), stderr_to_stdout: true)
     |> parse_version()
-  end
-
-  defp do_pagefind_version(binary) do
-    do_pagefind_version_with_args(binary, ["--version"])
   end
 
   # coveralls-ignore-start
 
-  defp resolve_local_run_with(config, _opts) do
+  defp resolve_local_run_with(config, opts) do
     case ensure_local_pagefind(config.version) do
-      {:ok, %{binary: path}} -> {:ok, {path, []}}
-      {:error, reason} -> {:error, reason}
+      {:ok, %{binary: path}} ->
+        mode = if Installer.managed?(), do: :local, else: :path
+        maybe_check_version({path, []}, config, mode, opts)
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
   defp ensure_local_pagefind(version) do
-    config = Installer.config(version)
+    config = version |> local_version() |> Installer.config()
 
     if file_exists?(config.binary) do
       {:ok, config}
@@ -305,6 +374,14 @@ defmodule Pagefindex do
       |> Installer.install()
     end
   end
+
+  # The soft-deprecated `:path` location is unversioned, so looking up the latest release
+  # would have no effect.
+  defp local_version(:latest) do
+    if Installer.managed?(), do: Installer.latest_version(), else: :latest
+  end
+
+  defp local_version(version), do: version
 
   # coveralls-ignore-stop
 end

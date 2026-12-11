@@ -65,6 +65,29 @@ defmodule Mix.Tasks.PagefindTest do
     end
   end
 
+  test "--no-version-check skips the configured check" do
+    Application.put_env(:pagefindex, :config, %{run_with: :global, version: "1.3.0"})
+    MockSystem.prepare(mode: :global, find: true, version: "1.2.0")
+
+    assert_task([], 1)
+    assert_shell_error("[Pagefindex] pagefind version 1.2.0 is older than required version 1.3.0")
+
+    assert_task(["--no-version-check"])
+    assert_shell_info("Indexed 46 pages")
+  end
+
+  test "--version-check enables the check for a custom command" do
+    command = ["mise", "run", "pagefind"]
+    Application.put_env(:pagefindex, :config, %{run_with: {:command, command}, version: "1.3.0"})
+    MockSystem.prepare(mode: :command, command: command, version: "1.2.0")
+
+    assert_task([])
+    assert_shell_info("Indexed 46 pages")
+
+    assert_task(["--version-check"], 1)
+    assert_shell_error("older than required version 1.3.0")
+  end
+
   test "shows an error when pagefind version can't be returned" do
     MockSystem.prepare(mode: :global, find: true, version: 127)
     assert_task(["--version"], 0)
@@ -75,7 +98,12 @@ defmodule Mix.Tasks.PagefindTest do
     Application.put_env(:pagefindex, :config, %{version: "1.3.0"})
     MockSystem.prepare(mode: :global, find: true, version: 127)
     assert_task(["--version"], 0)
-    assert_shell_info(["Pagefindex version:", "Pagefind: failed to get version:", "Configured version:"])
+
+    assert_shell_info([
+      "Pagefindex version:",
+      "Pagefind: failed to get version:",
+      "Configured version:"
+    ])
   end
 
   test "shows version info with --version" do
@@ -155,7 +183,9 @@ defmodule Mix.Tasks.PagefindTest do
     messages = flush_shell_messages()
 
     for expect <- expected do
-      assert Enum.find(messages, fn {type, msg} -> type == :info and String.contains?(msg, expect) end),
+      assert Enum.find(messages, fn {type, msg} ->
+               type == :info and String.contains?(msg, expect)
+             end),
              "Expected shell info containing: #{expect}\nActual messages: #{inspect(messages)}"
     end
   end
@@ -165,7 +195,9 @@ defmodule Mix.Tasks.PagefindTest do
     messages = flush_shell_messages()
 
     for expect <- expected do
-      assert Enum.find(messages, fn {type, msg} -> type == :error and String.contains?(msg, expect) end),
+      assert Enum.find(messages, fn {type, msg} ->
+               type == :error and String.contains?(msg, expect)
+             end),
              "Expected shell error containing: #{expect}\nActual messages: #{inspect(messages)}"
     end
   end
@@ -183,50 +215,50 @@ defmodule Mix.Tasks.PagefindTest do
   test "handles missing argument for --site option" do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
-    assert_raise OptionParser.ParseError, "1 error found!\n--site : missing string argument", fn ->
-      assert_task(["--site"])
-    end
+    assert_raise OptionParser.ParseError,
+                 "1 error found!\n--site : missing string argument",
+                 fn -> assert_task(["--site"]) end
   end
 
   test "handles missing argument for --run-with option" do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
-    assert_raise OptionParser.ParseError, "1 error found!\n--run-with : missing string argument", fn ->
-      assert_task(["--run-with"])
-    end
+    assert_raise OptionParser.ParseError,
+                 "1 error found!\n--run-with : missing string argument",
+                 fn -> assert_task(["--run-with"]) end
   end
 
   test "handles missing argument for --use-version option" do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
-    assert_raise OptionParser.ParseError, "1 error found!\n--use-version : missing string argument", fn ->
-      assert_task(["--use-version"])
-    end
+    assert_raise OptionParser.ParseError,
+                 "1 error found!\n--use-version : missing string argument",
+                 fn -> assert_task(["--use-version"]) end
   end
 
   test "handles multiple parsing errors" do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
     # The parser will stop at the first error, so this will only report the --site error
-    assert_raise OptionParser.ParseError, "1 error found!\n--site : missing string argument", fn ->
-      assert_task(["--site", "--run-with"])
-    end
+    assert_raise OptionParser.ParseError,
+                 "1 error found!\n--site : missing string argument",
+                 fn -> assert_task(["--site", "--run-with"]) end
   end
 
   test "handles option followed by another option (missing argument)" do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
-    assert_raise OptionParser.ParseError, "1 error found!\n--site : missing string argument", fn ->
-      assert_task(["--site", "--version"])
-    end
+    assert_raise OptionParser.ParseError,
+                 "1 error found!\n--site : missing string argument",
+                 fn -> assert_task(["--site", "--version"]) end
   end
 
   test "handles option followed by double dash (missing argument)" do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
-    assert_raise OptionParser.ParseError, "1 error found!\n--site : missing string argument", fn ->
-      assert_task(["--site", "--"])
-    end
+    assert_raise OptionParser.ParseError,
+                 "1 error found!\n--site : missing string argument",
+                 fn -> assert_task(["--site", "--"]) end
   end
 
   test "handles double dash separator for passthrough args" do
@@ -247,10 +279,10 @@ defmodule Mix.Tasks.PagefindTest do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
     # Create a scenario that generates multiple errors by manually building the error list
-    # This tests the "errors" plural case in parse_option!
+    # This tests the "errors" plural case in `parse_option!`
     assert_raise OptionParser.ParseError, ~r/2 errors found/, fn ->
-      # This is tricky - we need to trigger multiple errors in one parse
-      # Let's try with multiple missing arguments that get accumulated
+      # This is tricky - we need to trigger multiple errors in one parse Let's try with
+      # multiple missing arguments that get accumulated
       assert_task(["--site", "--run-with", "--use-version"])
     end
   end
@@ -258,10 +290,10 @@ defmodule Mix.Tasks.PagefindTest do
   test "handles option followed by double dash terminator" do
     MockSystem.prepare(mode: :global, find: true, status: :ok)
 
-    # This should hit the "--" | rest pattern in parse_option!
-    assert_raise OptionParser.ParseError, "1 error found!\n--run-with : missing string argument", fn ->
-      assert_task(["--run-with", "--"])
-    end
+    # This should hit the "--" | rest pattern in `parse_option!`
+    assert_raise OptionParser.ParseError,
+                 "1 error found!\n--run-with : missing string argument",
+                 fn -> assert_task(["--run-with", "--"]) end
   end
 
   defp assert_task(args, exit_code \\ nil) do

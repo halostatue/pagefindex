@@ -10,10 +10,11 @@ defmodule Pagefindex.Config do
   @type config :: %{
           args: [String.t()],
           run_with: run_with(),
-          version: :latest | String.t()
+          version: :latest | String.t(),
+          version_check: boolean() | nil
         }
 
-  @defaults %{args: [], run_with: :auto, version: :latest}
+  @defaults %{args: [], run_with: :auto, version: :latest, version_check: nil}
 
   def new(input \\ []) when is_list(input) or is_map(input) do
     base()
@@ -32,10 +33,16 @@ defmodule Pagefindex.Config do
   def validate(config) do
     with :ok <- validate_run_with(config[:run_with]),
          :ok <- validate_version(config[:version]),
+         :ok <- validate_version_check(config[:version_check]),
          :ok <- validate_args(config[:args]) do
       {:ok, config}
     end
   end
+
+  defp validate_version_check(value) when is_nil(value) or is_boolean(value), do: :ok
+
+  defp validate_version_check(other),
+    do: {:error, "invalid :version_check value #{inspect(other)}, expected true, false, or nil"}
 
   defp validate_run_with(run_with) when run_with in @run_with, do: :ok
   defp validate_run_with({:command, [command | _]}) when is_binary(command), do: :ok
@@ -51,7 +58,8 @@ defmodule Pagefindex.Config do
     if Regex.match?(~r/^\d+\.\d+\.\d+(?:-(alpha|beta|rc)\.?\d+)?$/, version) do
       :ok
     else
-      {:error, "invalid :version value #{inspect(version)}, expected exact version like \"1.4.0\" or \"1.4.0-alpha.1\""}
+      {:error,
+       "invalid :version value #{inspect(version)}, expected exact version like \"1.6.0\" or \"1.6.0-alpha.1\""}
     end
   end
 
@@ -61,5 +69,6 @@ defmodule Pagefindex.Config do
 
   defp validate_args(args) when is_list(args), do: :ok
 
-  defp validate_args(other), do: {:error, "invalid :args value #{inspect(other)}, expected list of strings"}
+  defp validate_args(other),
+    do: {:error, "invalid :args value #{inspect(other)}, expected list of strings"}
 end

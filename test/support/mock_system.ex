@@ -13,7 +13,14 @@ defmodule MockSystem do
           find_executable: boolean()
         }
 
-  @defaults %{find: false, mode: nil, version: "1.4.0", status: :ok, use_version: nil, find_executable: true}
+  @defaults %{
+    find: false,
+    mode: nil,
+    version: "1.4.0",
+    status: :ok,
+    use_version: nil,
+    find_executable: true
+  }
 
   def prepare(opts \\ []) do
     Process.put(:mock_state, Map.merge(@defaults, Map.new(opts)))
@@ -102,14 +109,19 @@ defmodule MockSystem do
   defp do_cmd(mode, command, args) do
     assert_command(mode, command, args)
 
-    assert_site(args, state(:site_dir, "_site"))
+    if List.last(args) == "--version" do
+      send(self(), {:mock_version_cmd, command, args})
+      do_version()
+    else
+      assert_site(args, state(:site_dir, "_site"))
 
-    assert_extra(args)
+      assert_extra(args)
 
-    cond do
-      "--version" in args -> do_version()
-      state(:status) == :ok -> success()
-      true -> error()
+      cond do
+        "--version" in args -> do_version()
+        state(:status) == :ok -> success()
+        true -> error()
+      end
     end
   end
 

@@ -12,18 +12,19 @@ defmodule Mix.Tasks.Pagefind do
   $ mix pagefind --site=dist
   ```
 
-  Uses the same configuration as Pagefindex.Tableau, including run_with
-  detection and custom arguments.
+  Uses the same configuration as Pagefindex.Tableau, including `run_with` detection and
+  custom arguments.
 
   ## Options
 
   - `--site PATH`: The site directory. If unspecified, defaults to the Tableau site
     configuration or `"_site"`.
-  - `--run-with MODE`: Overrides configured run_with detection mode. Valid values are
+  - `--run-with MODE`: Overrides configured `run_with` detection mode. Valid values are
     `auto`, `bun`, `global`, `local`, `npm`, or `pnpm`.
   - `--use-version VERSION`: Overrides configured version requirement.
-  - `--version`: Shows the Pagefindex version, the pagefind version, and
-    configured pagefind version (if it differs from the current pagefind version).
+  - `--version-check`, `--no-version-check`: Overrides configured `version_check`.
+  - `--version`: Shows the Pagefindex version, the Pagefind version, and configured
+    Pagefind version (if it differs from the current Pagefind version).
 
   All other options and parameters are passed through to `pagefind`, including `--help`.
   """
@@ -45,13 +46,14 @@ defmodule Mix.Tasks.Pagefind do
       |> with_site(opts[:site])
       |> with_run_with(opts[:run_with])
       |> with_version(opts[:use_version])
+      |> with_version_check(Keyword.fetch(opts, :version_check))
       |> with_passthrough_args(passthrough_args)
 
     case Pagefindex.pagefind(config) do
       {:ok, output} ->
         Mix.shell().info(output)
 
-      {:error, {_, _, _, _} = result} ->
+      {:error, result} ->
         message = Pagefindex.format_error_message(result)
         Mix.shell().error(message)
         halt(1)
@@ -68,7 +70,9 @@ defmodule Mix.Tasks.Pagefind do
     "--use-version" => :use_version
   }
 
-  defp parse_option!([], %{errors: []} = acc), do: {Enum.reverse(acc.opts), Enum.reverse(acc.args)}
+  defp parse_option!([], %{errors: []} = acc) do
+    {Enum.reverse(acc.opts), Enum.reverse(acc.args)}
+  end
 
   defp parse_option!([], %{errors: errors}) do
     count = length(errors)
@@ -79,11 +83,17 @@ defmodule Mix.Tasks.Pagefind do
 
   for {option, key} <- @opts do
     defp parse_option!([unquote(option)], acc) do
-      parse_option!([], %{acc | errors: ["#{unquote(option)} : missing string argument" | acc.errors]})
+      parse_option!(
+        [],
+        %{acc | errors: ["#{unquote(option)} : missing string argument" | acc.errors]}
+      )
     end
 
     defp parse_option!([unquote(option), "--" <> _ | rest], acc) do
-      parse_option!(rest, %{acc | errors: ["#{unquote(option)} : missing string argument" | acc.errors]})
+      parse_option!(
+        rest,
+        %{acc | errors: ["#{unquote(option)} : missing string argument" | acc.errors]}
+      )
     end
 
     defp parse_option!([unquote("#{option}=") <> value | rest], acc) do
@@ -97,6 +107,14 @@ defmodule Mix.Tasks.Pagefind do
 
   defp parse_option!(["--version" | rest], acc) do
     parse_option!(rest, %{acc | opts: [{:show_version, true} | acc.opts]})
+  end
+
+  defp parse_option!(["--version-check" | rest], acc) do
+    parse_option!(rest, %{acc | opts: [{:version_check, true} | acc.opts]})
+  end
+
+  defp parse_option!(["--no-version-check" | rest], acc) do
+    parse_option!(rest, %{acc | opts: [{:version_check, false} | acc.opts]})
   end
 
   defp parse_option!(["--" | rest], acc) do
@@ -141,7 +159,9 @@ defmodule Mix.Tasks.Pagefind do
         Map.put(config, :run_with, value)
 
       :error ->
-        Mix.shell().error("Invalid run_with: #{value}. Valid options: #{Enum.map_join(run_with(), ", ", &elem(&1, 0))}")
+        options = Enum.map_join(run_with(), ", ", &elem(&1, 0))
+        Mix.shell().error("Invalid run_with: #{value}. Valid options: #{options}")
+
         halt(1)
     end
   end
@@ -149,6 +169,9 @@ defmodule Mix.Tasks.Pagefind do
   defp with_version(config, nil), do: config
   defp with_version(config, "latest"), do: Map.put(config, :version, :latest)
   defp with_version(config, version), do: Map.put(config, :version, version)
+
+  defp with_version_check(config, {:ok, check}), do: Map.put(config, :version_check, check)
+  defp with_version_check(config, :error), do: config
 
   defp with_passthrough_args(config, []), do: config
 

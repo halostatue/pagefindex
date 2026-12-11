@@ -28,8 +28,8 @@ if Code.ensure_loaded?(Tableau) do
       TableauDevServer is running
 
     All other configuration options are passed through to `Pagefindex`. See `Pagefindex`
-    module documentation for details on `:run_with`, `:version`, `:args`, and `:on_error`
-    options.
+    module documentation for details on `:run_with`, `:version`, `:version_check`, `:args`,
+    and `:on_error` options.
 
     ## Manual Indexing
 
@@ -86,7 +86,7 @@ if Code.ensure_loaded?(Tableau) do
       Logger.info("[Pagefindex] #{Pagefindex.format_success_message(output)}")
     end
 
-    defp handle_result({:error, {_, _, _, _} = result}, config) do
+    defp handle_result({:error, result}, config) do
       case config.on_error do
         :fail ->
           message = Pagefindex.format_error_message(result)
@@ -129,7 +129,8 @@ if Code.ensure_loaded?(Tableau) do
     defp validate_on_error(val) when val in @valid_on_error, do: :ok
 
     defp validate_on_error(other) do
-      {:error, "invalid :on_error value #{inspect(other)}, expected one of #{inspect(@valid_on_error)}"}
+      {:error,
+       "invalid :on_error value #{inspect(other)}, expected one of #{inspect(@valid_on_error)}"}
     end
   end
 end

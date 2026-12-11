@@ -32,22 +32,30 @@ defmodule PagefindexTest do
 
     test "uses bunx command when specified" do
       MockSystem.prepare(mode: :bun)
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :bun, version: :latest, args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :bun, version: :latest, args: [], site: "_site"})
     end
 
     test "uses bunx command with version when specified" do
       MockSystem.prepare(mode: :bun, use_version: "1.3.0")
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :bun, version: "1.3.0", args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :bun, version: "1.3.0", args: [], site: "_site"})
     end
 
     test "uses pnpmx command when specified" do
       MockSystem.prepare(mode: :pnpm)
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :pnpm, version: :latest, args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :pnpm, version: :latest, args: [], site: "_site"})
     end
 
     test "uses npmx command when specified" do
       MockSystem.prepare(mode: :npm)
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :npm, version: :latest, args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :npm, version: :latest, args: [], site: "_site"})
     end
 
     test "uses global command when specified" do
@@ -78,7 +86,9 @@ defmodule PagefindexTest do
       Application.put_env(:pagefindex, :system_impl, MockSystem)
 
       config = %{run_with: :global, version: "1.3.0", args: [], site: "_site"}
-      assert {:error, "pagefind version 1.2.0 is older than required version 1.3.0"} = Pagefindex.pagefind(config)
+
+      assert {:error, "pagefind version 1.2.0 is older than required version 1.3.0"} =
+               Pagefindex.pagefind(config)
     end
 
     test "errors when installed version has different major version" do
@@ -86,7 +96,9 @@ defmodule PagefindexTest do
       Application.put_env(:pagefindex, :system_impl, MockSystem)
 
       config = %{run_with: :global, version: "1.4.0", args: [], site: "_site"}
-      assert {:error, "pagefind major version 2 does not match required major version 1"} = Pagefindex.pagefind(config)
+
+      assert {:error, "pagefind major version 2 does not match required major version 1"} =
+               Pagefindex.pagefind(config)
     end
 
     test "uses custom command when specified" do
@@ -98,10 +110,21 @@ defmodule PagefindexTest do
     end
 
     test "includes additional args" do
-      MockSystem.prepare(mode: :global, find: true, extra: ["--verbose", "--force-language", "en"])
+      MockSystem.prepare(
+        mode: :global,
+        find: true,
+        extra: ["--verbose", "--force-language", "en"]
+      )
+
       Application.put_env(:pagefindex, :system_impl, MockSystem)
 
-      config = %{run_with: :global, version: :latest, args: ["--verbose", "--force-language", "en"], site: "_site"}
+      config = %{
+        run_with: :global,
+        version: :latest,
+        args: ["--verbose", "--force-language", "en"],
+        site: "_site"
+      }
+
       assert {:ok, _} = Pagefindex.pagefind(config)
     end
 
@@ -109,7 +132,13 @@ defmodule PagefindexTest do
       MockSystem.prepare(mode: :global, find: true)
       Application.put_env(:pagefindex, :system_impl, MockSystem)
 
-      config = %{run_with: :global, version: :latest, args: ["--site", "old", "--verbose"], site: "_site"}
+      config = %{
+        run_with: :global,
+        version: :latest,
+        args: ["--site", "old", "--verbose"],
+        site: "_site"
+      }
+
       assert {:ok, _} = Pagefindex.pagefind(config)
     end
 
@@ -117,7 +146,13 @@ defmodule PagefindexTest do
       MockSystem.prepare(mode: :global, find: true)
       Application.put_env(:pagefindex, :system_impl, MockSystem)
 
-      config = %{run_with: :global, version: :latest, args: ["-s", "old", "--verbose"], site: "_site"}
+      config = %{
+        run_with: :global,
+        version: :latest,
+        args: ["-s", "old", "--verbose"],
+        site: "_site"
+      }
+
       assert {:ok, _} = Pagefindex.pagefind(config)
     end
   end
@@ -187,39 +222,138 @@ defmodule PagefindexTest do
       assert message =~ "Command: pagefind --site _site"
       assert message =~ "Error output"
     end
+
+    test "formats a reason string" do
+      assert Pagefindex.format_error_message("pagefind not found in PATH") ==
+               "[Pagefindex] pagefind not found in PATH"
+    end
   end
 
   describe "auto command detection with lockfiles" do
     setup do
       Application.put_env(:pagefindex, :system_impl, MockSystem)
+      on_exit(fn -> Application.delete_env(:pagefindex, :system_impl) end)
 
       :ok
     end
 
     test "detects bun when bun.lockb exists" do
       MockSystem.prepare(mode: :bun)
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
     end
 
     test "detects pnpm when pnpm-lock.yaml exists" do
       MockSystem.prepare(mode: :pnpm)
 
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
     end
 
     test "detects npm when package-lock.json exists" do
       MockSystem.prepare(mode: :npm)
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
     end
 
     test "falls back to global when no lockfiles exist" do
       MockSystem.prepare(mode: :global, find: true)
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
     end
 
     test "uses bunx when lockfile and executable both exist" do
       MockSystem.prepare(mode: :bun, find_executable: true)
-      assert {:ok, _} = Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
+
+      assert {:ok, _} =
+               Pagefindex.pagefind(%{run_with: :auto, version: :latest, args: [], site: "_site"})
+    end
+  end
+
+  describe "version_check" do
+    setup do
+      Application.put_env(:pagefindex, :system_impl, MockSystem)
+      on_exit(fn -> Application.delete_env(:pagefindex, :system_impl) end)
+
+      :ok
+    end
+
+    @command ["mise", "run", "pagefind"]
+
+    defp command_config(overrides) do
+      Map.merge(%{run_with: {:command, @command}, args: [], site: "_site"}, Map.new(overrides))
+    end
+
+    test "false skips the :global check" do
+      MockSystem.prepare(mode: :global, find: true, version: "1.2.0")
+
+      config = %{
+        run_with: :global,
+        version: "1.3.0",
+        version_check: false,
+        args: [],
+        site: "_site"
+      }
+
+      assert {:ok, _} = Pagefindex.pagefind(config)
+    end
+
+    test "nil does not check {:command, args}" do
+      MockSystem.prepare(mode: :command, command: @command, version: "1.2.0")
+
+      assert {:ok, _} = Pagefindex.pagefind(command_config(version: "1.3.0"))
+      refute_received {:mock_version_cmd, _, _}
+    end
+
+    test "true checks {:command, args} with --version appended" do
+      MockSystem.prepare(mode: :command, command: @command, version: "1.4.0")
+
+      assert {:ok, _} = Pagefindex.pagefind(command_config(version: "1.4.0", version_check: true))
+      assert_received {:mock_version_cmd, "mise", ["run", "pagefind", "--version"]}
+    end
+
+    test "true errors when {:command, args} reports an older version" do
+      MockSystem.prepare(mode: :command, command: @command, version: "1.2.0")
+
+      assert {:error, "pagefind version 1.2.0 is older than required version 1.3.0"} =
+               Pagefindex.pagefind(command_config(version: "1.3.0", version_check: true))
+    end
+
+    test "true warns when {:command, args} reports a newer version" do
+      MockSystem.prepare(mode: :command, command: @command, version: "1.6.0")
+
+      {result, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          Pagefindex.pagefind(command_config(version: "1.4.0", version_check: true))
+        end)
+
+      assert {:ok, _} = result
+      assert log =~ "pagefind version 1.6.0 is newer than configured version 1.4.0"
+    end
+
+    test "true errors when {:command, args} --version is unparseable" do
+      MockSystem.prepare(mode: :command, command: @command, version: "Usage: mise run")
+
+      assert {:error, "could not parse version from: " <> _} =
+               Pagefindex.pagefind(command_config(version: "1.4.0", version_check: true))
+    end
+
+    test "is skipped for :latest" do
+      MockSystem.prepare(mode: :command, command: @command, version: "1.2.0")
+
+      assert {:ok, _} = Pagefindex.pagefind(command_config(version: :latest, version_check: true))
+      refute_received {:mock_version_cmd, _, _}
+    end
+
+    test "never applies to package manager modes" do
+      MockSystem.prepare(mode: :npm, use_version: "1.3.0", version: "1.2.0")
+
+      config = %{run_with: :npm, version: "1.3.0", version_check: true, args: [], site: "_site"}
+      assert {:ok, _} = Pagefindex.pagefind(config)
+      refute_received {:mock_version_cmd, _, _}
     end
   end
 
@@ -249,13 +383,31 @@ defmodule PagefindexTest do
     test "returns error when version command fails" do
       MockSystem.prepare(mode: :global, find: true, version: 127)
       config = %{run_with: :global, version: :latest}
-      assert {:error, "failed to get version: command not found"} = Pagefindex.pagefind_version(config)
+
+      assert {:error, "failed to get version: command not found"} =
+               Pagefindex.pagefind_version(config)
     end
 
     test "returns error when version output is unparseable" do
       MockSystem.prepare(mode: :global, find: true, version: "unparseable output")
       config = %{run_with: :global, version: :latest}
       assert {:error, "could not parse version from: " <> _} = Pagefindex.pagefind_version(config)
+    end
+
+    test "runs --version through the package manager" do
+      MockSystem.prepare(mode: :npm, version: "1.4.0")
+      config = %{run_with: :npm, version: :latest}
+
+      assert {:ok, "1.4.0"} = Pagefindex.pagefind_version(config)
+      assert_received {:mock_version_cmd, "npx", ["pagefind", "--version"]}
+    end
+
+    test "runs --version through a custom command" do
+      MockSystem.prepare(mode: :command, command: ["mise", "run", "pagefind"], version: "1.4.0")
+      config = %{run_with: {:command, ["mise", "run", "pagefind"]}, version: :latest}
+
+      assert {:ok, "1.4.0"} = Pagefindex.pagefind_version(config)
+      assert_received {:mock_version_cmd, "mise", ["run", "pagefind", "--version"]}
     end
   end
 
@@ -290,6 +442,20 @@ defmodule PagefindexTest do
     test "validates version with invalid format" do
       assert {:error, message} = Pagefindex.config(version: "invalid")
       assert message =~ "invalid :version value"
+    end
+
+    test "defaults version_check to nil" do
+      assert {:ok, %{version_check: nil}} = Pagefindex.config()
+    end
+
+    test "accepts boolean version_check" do
+      assert {:ok, %{version_check: true}} = Pagefindex.config(version_check: true)
+      assert {:ok, %{version_check: false}} = Pagefindex.config(version_check: false)
+    end
+
+    test "validates version_check" do
+      assert {:error, message} = Pagefindex.config(version_check: :yes)
+      assert message =~ "invalid :version_check value"
     end
   end
 end

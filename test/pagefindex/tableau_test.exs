@@ -122,6 +122,30 @@ if Code.ensure_loaded?(Tableau) do
                  "[info] [Pagefindex] 1 language, 46 pages, 3810 words, and 2 filters"
       end
 
+      test "handles a version check failure with warn level" do
+        MockSystem.prepare(mode: :global, find: true, version: "1.2.0")
+        Application.put_env(:pagefindex, :system_impl, MockSystem)
+
+        token = %{
+          extensions: %{
+            pagefindex: %{
+              config: %{
+                enabled: true,
+                run_with: :global,
+                version: "1.3.0",
+                args: [],
+                debounce_ms: 0,
+                on_error: :warn
+              }
+            }
+          },
+          site: %{config: %{out_dir: "_site"}}
+        }
+
+        assert capture_log(fn -> assert {:ok, ^token} = Pagefindex.Tableau.post_write(token) end) =~
+                 "[Pagefindex] pagefind version 1.2.0 is older than required version 1.3.0"
+      end
+
       test "handles pagefind failure with warn level" do
         MockSystem.prepare(mode: :global, find: true, status: :error)
         Application.put_env(:pagefindex, :system_impl, MockSystem)
@@ -250,7 +274,8 @@ if Code.ensure_loaded?(Tableau) do
         assert capture_log(fn -> assert {:ok, ^token} = Pagefindex.Tableau.post_write(token) end) =~
                  "[info] [Pagefindex] 1 language, 46 pages, 3810 words, and 2 filters"
 
-        assert capture_log(fn -> assert {:ok, ^token} = Pagefindex.Tableau.post_write(token) end) == ""
+        assert capture_log(fn -> assert {:ok, ^token} = Pagefindex.Tableau.post_write(token) end) ==
+                 ""
       end
     end
   end

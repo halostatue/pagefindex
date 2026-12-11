@@ -5,8 +5,8 @@ sites. Works as a Tableau extension or standalone via Mix task.
 
 ## Core Principles
 
-1. **Automatic runtime detection** - Detects JavaScript package managers (`bun`,
-   `pnpm`, `npm`) or uses global/local Pagefind
+1. **Automatic runtime detection** - Detects JavaScript package managers
+   (`bun`, `pnpm`, `npm`) or uses global/local Pagefind
 2. **Flexible configuration** - Configure via application config or runtime
    options
 3. **Version management** - Specify exact versions or use `:latest`
@@ -31,11 +31,13 @@ config :tableau, Pagefindex.Tableau,
 Configuration options:
 
 - `:enabled` (default `false`) - Enable/disable the extension
-- `:debounce_ms` (default `2000`) - Milliseconds between runs during dev server
+- `:debounce_ms` (default `2000`) - Milliseconds between runs during dev
+  server
 - `:on_error` - Error handling: `:fail`, `:warn` (default), or `:ignore`
 - All `Pagefindex` options (`:run_with`, `:version`, `:args`)
 
-The `:site` directory is automatically read from Tableau's output directory configuration.
+The `:site` directory is automatically read from Tableau's output directory
+configuration.
 
 Alternative: Configure via `:pagefindex` instead:
 
@@ -63,7 +65,7 @@ mix pagefind --site=dist
 mix pagefind --run-with=bun
 
 # Use specific version
-mix pagefind --use-version=1.4.0
+mix pagefind --use-version=1.6.0
 
 # Check version
 mix pagefind --version
@@ -72,7 +74,7 @@ mix pagefind --version
 All configuration can be overridden via flags:
 
 ```bash
-mix pagefind --site=_site --run-with=pnpm --use-version=1.4.0
+mix pagefind --site=_site --run-with=pnpm --use-version=1.6.0
 ```
 
 ### 3. Programmatic API
@@ -142,13 +144,33 @@ end
 - Version compatibility isn't critical
 - Rapid iteration during development
 
-**Use exact version (e.g., `"1.4.0"`) when:**
+**Use exact version (e.g., `"1.6.0"`) when:**
 
 - Production deployments requiring stability
 - Specific feature requirements
 - Reproducible builds
 
-**Note:** Version validation checks are run against `:global` Pagefind versions.
+**Note:** Version validation checks are run against `:global` Pagefind
+versions.
+
+### What `:latest` Resolves To
+
+- `:bun`, `:pnpm`, `:npm` - The package manager resolves unversioned
+  `pagefind` (subject to its cache)
+- `:global` - Any installed version is accepted
+- `:local` - Resolved from `<install_dir>/pagefind-latest` while younger than
+  `:latest_ttl` (default 24h), otherwise from the GitHub releases API (which
+  rewrites the file). On lookup failure: the expired file, then the version
+  Pagefindex was released against. `GITHUB_TOKEN` is sent if set. Release
+  downloads are not API rate limited. Not applied with the soft-deprecated
+  `:path`.
+
+### Minimum Pagefind Versions
+
+- Pagefind 1.5.0 - Component UI (`pagefind-component-ui.js`)
+- Pagefind 1.6.0 - `--max-fragments`
+
+Pin `:version` at or above these when relying on the feature.
 
 ## Common Configuration Patterns
 
@@ -159,7 +181,7 @@ end
 config :pagefindex, :config,
   site: "dist",
   run_with: :bun,
-  version: "1.4.0"
+  version: "1.6.0"
 ```
 
 ### Custom Command Integration
@@ -178,8 +200,20 @@ config :pagefindex, :config,
 config :pagefindex, :config,
   site: "_site",
   run_with: :local,
-  version: "1.4.0"
+  version: "1.6.0"
+
+# Optional: where binaries and the latest-version file live (default `_build/`)
+config :pagefindex,
+  install_dir: "priv/pagefind",
+  latest_ttl: 86_400
 ```
+
+`config :pagefindex, :path` is soft-deprecated: it is an unversioned directory
+whose binary is never updated (only checked against a pinned `:version`). It
+will warn in a future 1.x
+release and be removed in 2.0. Use `:install_dir` for managed installs, or
+`run_with: :global` / `{:command, [...]}` for system binaries. `:install_dir`
+wins when both are set.
 
 ### Additional Arguments
 
@@ -192,6 +226,35 @@ config :pagefindex, :config,
     "--exclude-selectors", ".no-index"
   ]
 ```
+
+### Limit Fragment Files
+
+For hosts that cap the number of deployed files (Pagefind 1.6.0+). The limit
+applies per language.
+
+```elixir
+config :pagefindex, :config,
+  site: "_site",
+  version: "1.6.0",
+  args: ["--max-fragments", "1000"]
+```
+
+## Search UI
+
+Pagefind writes its UI assets to `pagefind/` in the site output. Since
+Pagefind 1.5, the Component UI is recommended; the Default UI
+(`pagefind-ui.js`) and Modular UI remain supported. Add to the site layout:
+
+```html
+<link href="/pagefind/pagefind-component-ui.css" rel="stylesheet">
+<script src="/pagefind/pagefind-component-ui.js" type="module"></script>
+
+<pagefind-modal-trigger></pagefind-modal-trigger>
+<pagefind-modal></pagefind-modal>
+```
+
+Use `<pagefind-searchbox>` for a dropdown search. The assets exist only after
+indexing has run. See <https://pagefind.app/docs/search-ui/>.
 
 ## Configuration Options
 
@@ -212,7 +275,15 @@ config :pagefindex, :config,
 
 - `:version` - Version specification (default: `:latest`)
   - `:latest` or `"latest"` - Use latest version
-  - `"1.4.0"` - Exact version (validates exact match in `:global` mode)
+  - `"1.6.0"` - Exact version (checked when `:version_check` applies)
+
+- `:version_check` - Compare `--version` to a pinned `:version` (default:
+  `nil`)
+  - `nil` - Check `:global` and soft-deprecated `:path` binaries only
+  - `true` - Also check `{:command, args}` (runs `args ++ ["--version"]`)
+  - `false` - Never check
+  - Never applies to `:latest`, `:bun`, `:pnpm`, `:npm`, or managed `:local`
+  - Mix task: `--version-check` / `--no-version-check`
 
 - `:args` - Additional Pagefind arguments (default: `[]`)
   - Any `--site` or `-s` flags are automatically removed
@@ -221,7 +292,8 @@ config :pagefindex, :config,
 ### Tableau Extension Only
 
 - `:enabled` (default `false`) - Enable/disable the extension
-- `:debounce_ms` (default `2000`) - Milliseconds between runs during dev server
+- `:debounce_ms` (default `2000`) - Milliseconds between runs during dev
+  server
 - `:on_error` - Error handling: `:fail`, `:warn` (default), or `:ignore`
 
 ## Auto-Detection Logic
@@ -234,42 +306,52 @@ When `:run_with` is `:auto`, Pagefindex checks in order:
 4. `pagefind` in `$PATH` → Use `:global`
 5. Otherwise → Use `:local` (download and install)
 
-This ensures compatibility with environments like Docker where lockfiles exist but
-package manager executables may not be available.
+This ensures compatibility with environments like Docker where lockfiles exist
+but package manager executables may not be available.
 
 ## Version Validation
 
-When using `:global` mode with a version string:
+When `:version_check` applies (see above) and `:version` is pinned:
 
-- Pagefindex validates the installed version matches exactly
+- Pagefindex runs `--version` on the resolved command
 - Different major versions produce errors
 - Older versions produce errors
 - Newer versions produce warnings
+- Unparseable `--version` output produces an error
+
+Only enable `version_check: true` for `{:command, args}` when the wrapper
+forwards `--version` to Pagefind. Some wrappers (`mise run pagefind --version`
+and similar) may answer it themselves.
 
 ## Common Gotchas
 
 1. **Site argument conflicts** - Any `--site` or `-s` flags in `:args` are
    automatically removed to prevent conflicts with the `:site` configuration.
 
-2. **Custom command args** - When using `{:command, args}`, the args list should
-   include the full command. The `:site` and `:args` config are still appended.
+2. **Custom command args** - When using `{:command, args}`, the args list
+   should include the full command. The `:site` and `:args` config are still
+   appended.
 
-3. **Version format** - Version must be a string (`"1.4.0"`), `:latest` atom, or
-   `"latest"` string. Complex requirements like `"~> 1.4"` are not supported.
+3. **Version format** - Version must be a string (`"1.6.0"`), `:latest` atom,
+   or `"latest"` string. Complex requirements like `"~> 1.6"` are not
+   supported.
 
 4. **Local installation** - First run with `:local` downloads Pagefind, which
    may take time. Subsequent runs use the cached binary.
 
-5. **Global version mismatch** - If `:global` mode finds a different version
-   than specified, it errors (different major or older) or warns (newer). Use
-   `:auto` for automatic fallback.
+5. **Version mismatch** - If a checked command (`:global`, `:path`, or
+   `{:command, args}` with `version_check: true`) reports a different version
+   than specified, it errors (different major or older) or warns (newer). In
+   `:auto` mode, a failed `:global` check falls back to `:local`. Set
+   `version_check: false` to skip.
 
 6. **Lock file priority** - With multiple lock files, `:auto` mode picks the
    first match (`bun > pnpm > npm`). Use explicit mode to override.
 
 ## Error Handling
 
-Pagefindex returns `{:ok, output}` on success or `{:error, details}` on failure.
+Pagefindex returns `{:ok, output}` on success or `{:error, details}` on
+failure.
 
 ```elixir
 case Pagefindex.pagefind(config) do
