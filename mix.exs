@@ -1,13 +1,12 @@
 defmodule Pagefindex.MixProject do
   use Mix.Project
 
-  @app :pagefindex
   @project_url "https://github.com/halostatue/pagefindex"
-  @version "1.0.4"
+  @version "1.1.0"
 
   def project do
     [
-      app: @app,
+      app: :pagefindex,
       description: "Run pagefind over your static site",
       version: @version,
       source_url: @project_url,
@@ -22,8 +21,10 @@ defmodule Pagefindex.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       dialyzer: [
         plt_add_apps: [:mix],
-        plt_local_path: "priv/plts/project.plt",
-        plt_core_path: "priv/plts/core.plt"
+        plt_local_path: "priv/plts"
+      ],
+      hex: [
+        ignore_advisories: hex_ignore_advisories()
       ]
     ]
   end
@@ -51,7 +52,7 @@ defmodule Pagefindex.MixProject do
     [
       maintainers: "Austin Ziegler",
       licenses: ["Apache-2.0"],
-      files: ~w(lib .formatter.exs mix.exs *.md),
+      files: ~w(lib .formatter.exs mix.exs *.md licenses usage-rules.md),
       links: %{
         "Source" => @project_url,
         "Issues" => @project_url <> "/issues"
@@ -61,21 +62,25 @@ defmodule Pagefindex.MixProject do
 
   defp deps do
     [
-      {:tableau, "~> 0.28", optional: true},
+      {:mdex, "~> 0.14", optional: true},
+      {:req, "~> 0.5"},
+      {:tableau, "~> 0.30", optional: true},
       {:union_typespec, "~> 0.0.4", runtime: false},
+      {:castore, "~> 1.0", only: [:test]},
       {:credo, "~> 1.0", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.29", only: [:dev, :test], runtime: false},
       {:excoveralls, "~> 0.18", only: [:test]},
-      {:mix_audit, "~> 2.1", only: [:dev, :test]},
+      {:plug, "~> 1.0", optional: true},
       {:quokka, "~> 2.6", only: [:dev, :test], runtime: false},
-      {:sobelow, "~> 0.14", only: [:dev, :test]}
+      {:sobelow, "~> 0.14", only: [:dev, :test]},
+      {:usage_rules, "~> 1.3", only: [:dev, :test]}
     ]
   end
 
   defp docs do
     [
-      main: "Pagefindex",
+      main: "readme",
       extras: [
         "README.md",
         "CONTRIBUTING.md": [filename: "CONTRIBUTING", title: "Contributing"],
@@ -88,7 +93,7 @@ defmodule Pagefindex.MixProject do
       ],
       source_ref: "v#{@version}",
       source_url: @project_url,
-      canonical: "https://hexdocs.pm/#{@app}"
+      canonical: "https://pagefindex.hexdocs.pm/"
     ]
   end
 
@@ -96,5 +101,9 @@ defmodule Pagefindex.MixProject do
     [
       tool: ExCoveralls
     ]
+  end
+
+  defp hex_ignore_advisories do
+    []
   end
 end

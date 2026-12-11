@@ -9,6 +9,7 @@ defmodule Pagefindex.InstallerTest do
   setup do
     on_exit(fn ->
       Application.delete_env(:pagefindex, :path)
+      Application.delete_env(:pagefindex, :req_options)
     end)
 
     :ok
@@ -22,12 +23,12 @@ defmodule Pagefindex.InstallerTest do
 
     test "resolves version from :latest atom" do
       config = Installer.config(version: :latest)
-      assert config[:version] == "1.4.0"
+      assert config[:version] == Installer.fallback_version()
     end
 
     test "defaults to latest version when not specified" do
       config = Installer.config(%{})
-      assert config[:version] == "1.4.0"
+      assert config[:version] == Installer.fallback_version()
     end
 
     test "preserves existing version" do
@@ -47,7 +48,9 @@ defmodule Pagefindex.InstallerTest do
 
     test "resolves target architecture for current system" do
       config = Installer.config(%{})
-      assert config[:target_arch] =~ ~r/^(x86_64|aarch64)-(apple-darwin|unknown-linux-musl|pc-windows-msvc)$/
+
+      assert config[:target_arch] =~
+               ~r/^(x86_64|aarch64)-(apple-darwin|unknown-linux-musl|pc-windows-msvc)$/
     end
 
     test "preserves existing target architecture" do
@@ -104,12 +107,251 @@ defmodule Pagefindex.InstallerTest do
     end
   end
 
+  describe "fetch_latest_version/1" do
+    setup do
+      Application.put_env(:pagefindex, :req_options, plug: {Req.Test, Installer})
+      on_exit(fn -> Application.delete_env(:pagefindex, :req_options) end)
+    end
+
+    test "strips the v prefix from tag_name" do
+      Req.Test.stub(Installer, &Req.Test.json(&1, %{"tag_name" => "v1.7.0"}))
+      assert {:ok, "1.7.0"} = Installer.fetch_latest_version()
+    end
+
+    test "accepts an unprefixed tag_name" do
+      Req.Test.stub(Installer, &Req.Test.json(&1, %{"tag_name" => "1.7.0"}))
+      assert {:ok, "1.7.0"} = Installer.fetch_latest_version()
+    end
+
+    test "sends GitHub API headers" do
+      Req.Test.stub(Installer, fn conn ->
+        assert ["pagefindex"] = Plug.Conn.get_req_header(conn, "user-agent")
+        assert ["application/vnd.github+json"] = Plug.Conn.get_req_header(conn, "accept")
+        assert conn.request_path == "/repos/Pagefind/pagefind/releases/latest"
+        Req.Test.json(conn, %{"tag_name" => "v1.7.0"})
+      end)
+
+      assert {:ok, "1.7.0"} = Installer.fetch_latest_version()
+    end
+
+    test "rejects a non-release tag" do
+      Req.Test.stub(Installer, &Req.Test.json(&1, %{"tag_name" => "v1.7.0-beta.1"}))
+      assert {:error, "unexpected release tag" <> _} = Installer.fetch_latest_version()
+    end
+
+    test "rejects a response without tag_name" do
+      Req.Test.stub(Installer, &Req.Test.json(&1, %{"message" => "Not Found"}))
+      assert {:error, "no tag_name" <> _} = Installer.fetch_latest_version()
+    end
+
+    test "reports rate limiting (403)" do
+      Req.Test.stub(Installer, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("x-ratelimit-remaining", "0")
+        |> Plug.Conn.put_status(403)
+        |> Req.Test.json(%{"message" => "API rate limit exceeded"})
+      end)
+
+      assert {:error, "GitHub API rate limited"} = Installer.fetch_latest_version()
+    end
+
+    test "reports other 403s as HTTP errors" do
+      Req.Test.stub(Installer, &Plug.Conn.send_resp(&1, 403, ""))
+      assert {:error, "HTTP 403"} = Installer.fetch_latest_version()
+    end
+
+    test "reports rate limiting (429)" do
+      Req.Test.stub(Installer, &Plug.Conn.send_resp(&1, 429, ""))
+      assert {:error, "GitHub API rate limited"} = Installer.fetch_latest_version()
+    end
+
+    test "reports other HTTP errors" do
+      Req.Test.stub(Installer, &Plug.Conn.send_resp(&1, 500, ""))
+      assert {:error, "HTTP 500"} = Installer.fetch_latest_version()
+    end
+
+    test "reports transport errors" do
+      Req.Test.stub(Installer, &Req.Test.transport_error(&1, :econnrefused))
+      assert {:error, "request failed" <> _} = Installer.fetch_latest_version()
+    end
+  end
+
+  describe "latest_version/0" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: tmp_dir} do
+      key = {Installer, :latest_version}
+      previous = :persistent_term.get(key, nil)
+      :persistent_term.erase(key)
+      Application.put_env(:pagefindex, :install_dir, tmp_dir)
+      Application.put_env(:pagefindex, :req_options, plug: {Req.Test, Installer})
+
+      on_exit(fn ->
+        Application.delete_env(:pagefindex, :install_dir)
+        Application.delete_env(:pagefindex, :latest_ttl)
+        Application.delete_env(:pagefindex, :req_options)
+        if previous, do: :persistent_term.put(key, previous), else: :persistent_term.erase(key)
+      end)
+
+      %{latest_file: Path.join(tmp_dir, "pagefind-latest")}
+    end
+
+    test "fetches once per VM and writes the latest file", %{latest_file: file} do
+      test_pid = self()
+
+      Req.Test.stub(Installer, fn conn ->
+        send(test_pid, :fetched)
+        Req.Test.json(conn, %{"tag_name" => "v1.7.0"})
+      end)
+
+      assert Installer.latest_file() == file
+      assert Installer.latest_version() == "1.7.0"
+      assert Installer.latest_version() == "1.7.0"
+      assert_received :fetched
+      refute_received :fetched
+      assert File.read!(file) == "1.7.0\n"
+    end
+
+    test "uses a fresh latest file without fetching", %{latest_file: file} do
+      File.write!(file, "1.6.5\n")
+      Req.Test.stub(Installer, fn _conn -> flunk("unexpected request") end)
+
+      assert Installer.latest_version() == "1.6.5"
+    end
+
+    test "refreshes an expired latest file", %{latest_file: file} do
+      File.write!(file, "1.6.5\n")
+      File.touch!(file, System.os_time(:second) - 90_000)
+      Req.Test.stub(Installer, &Req.Test.json(&1, %{"tag_name" => "v1.7.0"}))
+
+      assert Installer.latest_version() == "1.7.0"
+      assert File.read!(file) == "1.7.0\n"
+    end
+
+    test "honours :latest_ttl", %{latest_file: file} do
+      Application.put_env(:pagefindex, :latest_ttl, 0)
+      File.write!(file, "1.6.5\n")
+      Req.Test.stub(Installer, &Req.Test.json(&1, %{"tag_name" => "v1.7.0"}))
+
+      assert Installer.latest_version() == "1.7.0"
+    end
+
+    test "falls back to an expired latest file when the lookup fails", %{latest_file: file} do
+      File.write!(file, "1.6.5\n")
+      File.touch!(file, System.os_time(:second) - 90_000)
+      Req.Test.stub(Installer, &Plug.Conn.send_resp(&1, 429, ""))
+
+      {version, log} = ExUnit.CaptureLog.with_log(&Installer.latest_version/0)
+
+      assert version == "1.6.5"
+      assert log =~ "GitHub API rate limited"
+      assert log =~ "using v1.6.5"
+      assert File.read!(file) == "1.6.5\n"
+    end
+
+    test "falls back to the release version without a latest file" do
+      Req.Test.stub(Installer, &Req.Test.transport_error(&1, :nxdomain))
+
+      {version, log} = ExUnit.CaptureLog.with_log(&Installer.latest_version/0)
+
+      assert version == Installer.fallback_version()
+      assert log =~ "using v#{Installer.fallback_version()}"
+    end
+
+    test "ignores an unparseable latest file", %{latest_file: file} do
+      File.write!(file, "not a version\n")
+      Req.Test.stub(Installer, &Req.Test.json(&1, %{"tag_name" => "v1.7.0"}))
+
+      assert Installer.latest_version() == "1.7.0"
+      assert File.read!(file) == "1.7.0\n"
+    end
+  end
+
+  describe "install location" do
+    @describetag :tmp_dir
+
+    setup do
+      on_exit(fn -> Application.delete_env(:pagefindex, :install_dir) end)
+    end
+
+    test ":install_dir holds versioned directories", %{tmp_dir: tmp_dir} do
+      Application.put_env(:pagefindex, :install_dir, tmp_dir)
+
+      config = Installer.config(%{version: "1.3.0", target_arch: "x86_64-apple-darwin"})
+
+      assert config[:binary] ==
+               Path.join([tmp_dir, "pagefind-1.3.0-x86_64-apple-darwin", "pagefind"])
+
+      assert Installer.managed?()
+    end
+
+    test ":path is unversioned and unmanaged", %{tmp_dir: tmp_dir} do
+      Application.put_env(:pagefindex, :path, tmp_dir)
+
+      config = Installer.config(%{version: "1.3.0", target_arch: "x86_64-apple-darwin"})
+
+      assert config[:binary] == Path.join(tmp_dir, "pagefind")
+      refute Installer.managed?()
+    end
+
+    test ":install_dir takes precedence over :path", %{tmp_dir: tmp_dir} do
+      Application.put_env(:pagefindex, :path, Path.join(tmp_dir, "legacy"))
+      Application.put_env(:pagefindex, :install_dir, tmp_dir)
+
+      config = Installer.config(%{version: "1.3.0", target_arch: "x86_64-apple-darwin"})
+
+      assert config[:dir] == Path.join(tmp_dir, "pagefind-1.3.0-x86_64-apple-darwin")
+      assert Installer.managed?()
+    end
+
+    test "defaults to managed" do
+      assert Installer.managed?()
+      assert Installer.latest_file() =~ ~r{_build/pagefind-latest$}
+    end
+  end
+
   describe "download/1" do
     test "skips download when data is already present" do
       config = %{data: "existing_data", version: "1.3.0", target_arch: "x86_64-apple-darwin"}
       result = Installer.download(config)
 
       assert result == config
+    end
+
+    test "downloads the archive without decoding it" do
+      Application.put_env(:pagefindex, :req_options, plug: {Req.Test, Installer}, retry: false)
+      tarball_data = File.read!(@unix_tarball)
+
+      Req.Test.stub(Installer, fn conn ->
+        assert conn.request_path ==
+                 "/Pagefind/pagefind/releases/download/v1.3.0/pagefind-v1.3.0-x86_64-apple-darwin.tar.gz"
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/gzip")
+        |> Plug.Conn.send_resp(200, tarball_data)
+      end)
+
+      config = Installer.config(%{version: "1.3.0", target_arch: "x86_64-apple-darwin"})
+
+      assert %{data: ^tarball_data} = Installer.download(config)
+    end
+
+    test "returns an error for a non-200 response" do
+      Application.put_env(:pagefindex, :req_options, plug: {Req.Test, Installer}, retry: false)
+      Req.Test.stub(Installer, &Plug.Conn.send_resp(&1, 404, ""))
+
+      config = Installer.config(%{version: "1.3.0", target_arch: "x86_64-apple-darwin"})
+
+      assert {:error, "HTTP 404"} = Installer.download(config)
+    end
+
+    test "returns an error on transport failure" do
+      Application.put_env(:pagefindex, :req_options, plug: {Req.Test, Installer}, retry: false)
+      Req.Test.stub(Installer, &Req.Test.transport_error(&1, :timeout))
+
+      config = Installer.config(%{version: "1.3.0", target_arch: "x86_64-apple-darwin"})
+
+      assert {:error, "Download failed: " <> _} = Installer.download(config)
     end
   end
 

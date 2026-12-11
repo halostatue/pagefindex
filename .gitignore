@@ -1,12 +1,13 @@
 .ez
+/.config/styles/config/grammars
 /.elixir_ls/
 /.fetch/
 /_build/
 /cover/
 /deps/
 /doc/
-/tmp/
-pagefindex-*.tar
-erl_crash.dump
 /priv/plts/
-!test/fixtures/*
+/tmp/
+erl_crash.dump
+pagefindex-*.tar
+!/test/fixtures/*
