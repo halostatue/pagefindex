@@ -52,7 +52,7 @@ defmodule Pagefindex.MixProject do
     [
       maintainers: "Austin Ziegler",
       licenses: ["Apache-2.0"],
-      files: ~w(lib .formatter.exs mix.exs *.md licenses usage-rules.md),
+      files: ~w(lib .formatter.exs mix.exs *.md licences usage-rules.md),
       links: %{
         "Source" => @project_url,
         "Issues" => @project_url <> "/issues"
